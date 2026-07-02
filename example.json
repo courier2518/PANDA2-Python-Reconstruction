@@ -1,0 +1,91 @@
+{
+  "_comment": [
+    "panda2py input file. Any consistent unit system (SI shown: m, N, Pa, kg).",
+    "Set units='us' for lb/in/psi (changes only the g constant).",
+    "This example: ring+stringer-stiffened aluminum LOX tank barrel,",
+    "loosely in the spirit of the ARIANE 4 interstage example of the",
+    "PANDA2 paper (Sec. 22), scaled to round numbers."
+  ],
+  "units": "si",
+  "geometry": {
+    "radius": 1.5,
+    "length": 4.0,
+    "boundary": "cantilever",
+    "nonstructural_mass": 2500.0
+  },
+  "materials": {
+    "al2219": {
+      "type": "isotropic",
+      "E": 73000000000.0,
+      "nu": 0.33,
+      "rho": 2840.0,
+      "Fty": 350000000.0,
+      "Fcy": 350000000.0,
+      "Fsu": 210000000.0
+    }
+  },
+  "skin": {
+    "_comment": "list of plies bottom-to-top: [material, angle_deg, thickness]",
+    "plies": [
+      [
+        "al2219",
+        0.0,
+        0.004
+      ]
+    ]
+  },
+  "stringers": {
+    "material": "al2219",
+    "shape": "T",
+    "spacing": 0.15,
+    "h_web": 0.04,
+    "t_web": 0.004,
+    "w_flange": 0.03,
+    "t_flange": 0.004,
+    "w_base": 0.0,
+    "t_base": 0.0,
+    "external": false
+  },
+  "rings": {
+    "material": "al2219",
+    "shape": "T",
+    "spacing": 0.5,
+    "h_web": 0.06,
+    "t_web": 0.005,
+    "w_flange": 0.04,
+    "t_flange": 0.005,
+    "w_base": 0.0,
+    "t_base": 0.0,
+    "external": false
+  },
+  "load_cases": [
+    {
+      "name": "max-Q compression + internal pressure",
+      "axial_g": 6.0,
+      "lateral_g": 2.0,
+      "supported_mass": 12000.0,
+      "cg_offset": 3.0,
+      "p_internal": 250000.0,
+      "p_external": 0.0,
+      "torque": 0.0,
+      "fs_general": 1.4,
+      "fs_local": 1.4,
+      "fs_crippling": 1.4,
+      "fs_stress": 1.4,
+      "fs_pressure": 2.0
+    },
+    {
+      "name": "pre-press ground wind (external vacuum check)",
+      "axial_g": 1.0,
+      "lateral_g": 0.5,
+      "supported_mass": 12000.0,
+      "cg_offset": 3.0,
+      "p_internal": 0.0,
+      "p_external": 101325.0
+    }
+  ],
+  "vibration": {
+    "min_lateral_hz": 10.0,
+    "min_axial_hz": 25.0
+  }
+}
