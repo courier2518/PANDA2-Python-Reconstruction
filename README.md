@@ -1,3 +1,9 @@
+# Why this project?
+
+During my NASA/TSGC Senior Design project I needed to evaluate shell buckling for a launch vehicle structure. Because commercial student FEA tools were constrained for this application and I wanted to understand the underlying mechanics rather than rely solely on solver output, I implemented the closed-form analytical methodology described in Bushnell's published PANDA2 literature for an isotropic aluminum shell.
+
+---
+
 # panda2py — an educational Python recreation of PANDA2
 
 **Scope:** minimum-weight design & verification of ring- and stringer-stiffened
@@ -10,6 +16,11 @@ recreates the *closed-form analysis core* of David Bushnell's PANDA2 from the
 publicly available theory papers, with NASA SP-8007 (2020 Rev 2) supplying
 buckling formulas and knockdown factors. Every equation in the code carries a
 citation comment back to one of the two source documents.
+
+---
+# Results
+
+![First Run Results](panda2results.png)
 
 ---
 
