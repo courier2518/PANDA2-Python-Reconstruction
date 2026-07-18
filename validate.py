@@ -160,3 +160,72 @@ if FAIL:
     print(f"{FAIL} check(s) FAILED")
     sys.exit(1)
 print("All checks passed.")
+
+# ============================================================================
+# 13+. discretized module (module_fd.py) -- BOSOR4-type FD energy method
+# ============================================================================
+from panda2py.module_fd import (Segment, ModuleModel, build_module,
+                                module_load_share, module_buckling_Nx_cr)
+from panda2py.smeared import Stiffener as _Stf
+
+_A, _B, _D = lam.abd()
+
+# 13. SS-SS long isotropic plate -> classical k = 4 (converged mesh)
+_seg = Segment((0, 0), (b, 0), _A, _B, _D, 41, "plate")
+_mm = ModuleModel([_seg])
+_mm.add_boundary(_seg, 0, "ss"); _mm.add_boundary(_seg, 1, "ss")
+_lam41, _m41, _, _ = _mm.minimize_over_m(10 * b, {"plate": 1.0}, m_max=40)
+check("module_fd: SS-SS plate k-factor vs 4.0 (N=41 stations)",
+      _lam41 / (math.pi ** 2 * D / b ** 2), 4.0, 0.01)
+
+# 14. SS-free long plate -> EXACT k(nu) = 6(1-nu)/pi^2 + (b/L)^2
+_seg = Segment((0, 0), (b, 0), _A, _B, _D, 41, "plate")
+_mm = ModuleModel([_seg])
+_mm.add_boundary(_seg, 0, "ss"); _mm.add_boundary(_seg, 1, "free")
+_lamf, _mf, _, _ = _mm.minimize_over_m(20 * b, {"plate": 1.0}, m_max=10)
+_k_exact = 6.0 * (1.0 - nu) / math.pi ** 2 + (1.0 / 20.0) ** 2
+check("module_fd: SS-free plate k vs exact 6(1-nu)/pi^2 + (b/L)^2",
+      _lamf / (math.pi ** 2 * D / b ** 2), _k_exact, 0.01)
+
+# 15. full T-stiffened module, m = 1, long bay -> Euler with EXACT section I
+_Ea, _nua = 73.1e9, 0.33
+_lam_sk = Laminate([Ply(Lamina.isotropic(_Ea, _nua, rho=2840), 0.0, 0.004)])
+_stf = _Stf(E=_Ea, G=_Ea / (2 * (1 + _nua)), rho=2840, spacing=0.15,
+            shape="tee", h_web=0.04, t_web=0.004,
+            w_flange=0.03, t_flange=0.004, external=False)
+_bs, _t = 0.15, 0.004
+_Ask, _Aw, _Af = _bs * _t, 0.04 * 0.004, 0.03 * 0.004
+_zb = (_Aw * -0.02 + _Af * -0.04) / (_Ask + _Aw + _Af)
+_I = (_bs * _t ** 3 / 12 + _Ask * _zb ** 2
+      + 0.004 * 0.04 ** 3 / 12 + _Aw * (-0.02 - _zb) ** 2
+      + 0.03 * 0.004 ** 3 / 12 + _Af * (-0.04 - _zb) ** 2)
+_mod = build_module(_lam_sk, _stf)
+_nx0, _ = module_load_share(_mod)
+_Lr = 4.0
+_lam1, _ = _mod.eigen(math.pi / _Lr, _nx0)
+_N_euler = math.pi ** 2 * _Ea * _I / _Lr ** 2 / _bs
+check("module_fd: T-module m=1 vs Euler (exact section I)  "
+      "[wide-column limit]", _lam1, _N_euler, 0.05)
+
+# 16. web restraint sanity: module local mode must exceed the assumed-SS
+#     closed-form skin value (elastic restraint from the web can only help
+#     a skin that would otherwise be simply supported), and must not exceed
+#     the clamped-clamped bound k = 6.97
+_res = module_buckling_Nx_cr(_lam_sk, _stf, 0.5)
+_Ncr, _mc, _lbl, _model, _mode, _curve = _res
+_Dsk = _Ea * _t ** 3 / (12 * (1 - _nua ** 2))
+_N_ss = 4.0 * math.pi ** 2 * _Dsk / _bs ** 2
+_N_cc = 6.97 * math.pi ** 2 * _Dsk / _bs ** 2
+_share = module_load_share(_model)[0]["skin"]
+_N_skin_at_buck = _Ncr * _share            # running load IN THE SKIN at cr
+ok = _N_ss < _N_skin_at_buck < _N_cc
+print(f"[{'PASS' if ok else 'FAIL'}] module_fd: skin mode between SS (k=4) "
+      f"and clamped (k=6.97) bounds: k_eff = "
+      f"{_N_skin_at_buck/(math.pi**2*_Dsk/_bs**2):.3f}")
+if not ok:
+    FAIL += 1
+
+print()
+if FAIL:
+    print(f"{FAIL} module check(s) FAILED"); sys.exit(1)
+print("All module_fd checks passed.")

@@ -126,7 +126,8 @@ def _interaction_lambda(ratios_A: List[float], ratios_B: List[float],
 # =============================================================================
 def analyze(struct: Structure, case: LaunchCondition,
             use_pressure_stabilization: bool = True,
-            verbose: bool = True) -> List[Margin]:
+            verbose: bool = True,
+            use_module_fd: bool = True) -> List[Margin]:
     """Run all checks for one load case; return the list of margins."""
     margins: List[Margin] = []
     notes: List[str] = []
@@ -282,6 +283,41 @@ def analyze(struct: Structure, case: LaunchCondition,
         margins.append(Margin(lam_loc - 1.0,
                        f"local skin buckling in {a_bay:g} x {b_bay:g} bay "
                        f"(m={det.get('m','-')}, n={det.get('n','-')})"))
+
+    # ------------------- 5b. DISCRETIZED SINGLE MODULE (BOSOR4-type)
+    # PANDA2 "Model Type 2" [P2 Sec. 1.6.2]: the skin-stringer module cross
+    # section discretized by the finite difference energy method of [B4]
+    # (Bushnell, LMSC-D243605, 1972), harmonic axial variation, K1 + lam*K2
+    # eigenproblem ([B4] Eq. 37, K3 = 0).  Local skin, stiffener-segment,
+    # and wide-column (m = 1) modes all emerge from ONE model, with the
+    # actual elastic restraint at the skin-web and web-flange junctures
+    # replacing the assumed plate boundary conditions of checks 5-6.
+    if use_module_fd and struct.stringers is not None:
+        from . import module_fd as mfd
+        cache = getattr(struct, "_module_cache", None)
+        if cache is None:
+            res = mfd.module_buckling_Nx_cr(struct.skin, struct.stringers,
+                                            a_bay)
+            struct._module_cache = cache = res if res is not None else "n/a"
+            if res is not None:
+                for wmsg in res[3].warnings:
+                    notes.append("module_fd: " + wmsg)
+        if cache == "n/a":
+            notes.append(
+                f"module_fd: stiffener shape '{struct.stringers.shape}' not "
+                "supported by the discretized module; closed-form checks "
+                "govern (README A-17)")
+        else:
+            Ncr_mod, m_mod, mode_lbl, _, _, _ = cache
+            NxA_mod = NxA_u + NxA_b
+            NxB_mod = ll["NxB"]
+            lam_mod = _interaction_lambda(
+                [max(NxA_mod, 0.0) / Ncr_mod],
+                [NxB_mod / Ncr_mod], case.fs_local)
+            margins.append(Margin(lam_mod - 1.0,
+                           f"discretized module (BOSOR4-type FD energy, "
+                           f"m={m_mod}, mode in {mode_lbl}) "
+                           f"[B4 Eq. 37; P2 Sec. 1.6.2]"))
 
     # ------------------------------------------------- 6. CRIPPLING
     for stf, tag in ((struct.stringers, "stringer"), (struct.rings, "ring")):

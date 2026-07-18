@@ -179,6 +179,7 @@ def print_margins(margins: List[Margin]):
 def run_analysis(struct, cases, vibr, args) -> float:
     """Full run; returns the worst margin over everything (for optimizer)."""
     worst = math.inf
+    case_margin_sets = []
     print("=" * 78)
     print(" panda2py -- PANDA2-inspired stiffened-shell buckling analysis")
     print("  (educational port; theory: Bushnell C&S 25(4) 1987 + "
@@ -206,8 +207,10 @@ def run_analysis(struct, cases, vibr, args) -> float:
               f"   (compression-positive convention)")
         margins = analyze(struct, case,
                           use_pressure_stabilization=not args.no_pressure_stabilization,
-                          verbose=not args.quiet)
+                          verbose=not args.quiet,
+                          use_module_fd=not args.no_module_fd)
         print_margins(margins)
+        case_margin_sets.append((case.name, margins))
         worst = min(worst, min(m.value for m in margins))
 
     if not args.no_vibration:
@@ -225,6 +228,27 @@ def run_analysis(struct, cases, vibr, args) -> float:
             print(f"      f = {f:9.2f} Hz   (m={m}, n={n})")
         print_margins(vm)
         worst = min(worst, min(m.value for m in vm))
+
+    # ------------------------------------------------ optional Gruvbox plots
+    if getattr(args, "plot", False):
+        import os
+        from . import plotting
+        outdir = args.plot_dir
+        os.makedirs(outdir, exist_ok=True)
+        made = []
+        # margin summary (all load cases, one figure)
+        if case_margin_sets:
+            made.append(plotting.plot_margins(
+                case_margin_sets, os.path.join(outdir, "margins.png")))
+        # discretized-module geometry + mode + lambda(m) curve
+        cache = getattr(struct, "_module_cache", None)
+        if cache not in (None, "n/a") and not args.no_module_fd:
+            Ncr, m_c, lbl, model, mode, curve = cache
+            made.append(plotting.plot_module(
+                model, mode, m_c, curve, Ncr,
+                os.path.join(outdir, "module_mode.png")))
+        for p in made:
+            print(f" wrote plot: {p}")
     return worst
 
 
@@ -255,10 +279,16 @@ def optimize(struct, cases, vibr, args):
             struct.rings.t_web = r0[1] * rs
             struct.rings.w_flange = r0[2] * rs
             struct.rings.t_flange = r0[3] * rs
+        # the discretized-module eigenvalue depends on every dimension just
+        # changed -- invalidate its cache or the optimizer would size the
+        # design against a stale module Ncr
+        struct._module_cache = None
 
     def feasible_and_weight(sk, ss, rs):
         set_scale(sk, ss, rs)
-        args_q = argparse.Namespace(**vars(args)); args_q.quiet = True
+        args_q = argparse.Namespace(**vars(args))
+        args_q.quiet = True
+        args_q.plot = False          # plots only for the final re-analysis
         import io, contextlib
         with contextlib.redirect_stdout(io.StringIO()):
             worst = run_analysis(struct, cases, vibr, args_q)
@@ -322,6 +352,16 @@ def main(argv=None):
                    help="write a documented example input file and exit")
     p.add_argument("--optimize", action="store_true",
                    help="run minimum-weight sizing loop (PANDAOPT analog)")
+    p.add_argument("--no-module-fd", action="store_true",
+                   help="skip the discretized single-module (BOSOR4-type "
+                        "finite difference energy) buckling check and rely "
+                        "on the closed-form checks only")
+    p.add_argument("--plot", action="store_true",
+                   help="write Gruvbox-Light-themed PNG plots (margin "
+                        "summary; discretized-module mesh, buckling mode, "
+                        "and lambda(m) curve) to --plot-dir")
+    p.add_argument("--plot-dir", default="plots",
+                   help="output directory for --plot (default: ./plots)")
     p.add_argument("--no-vibration", action="store_true",
                    help="skip the natural-frequency checks")
     p.add_argument("--no-pressure-stabilization", action="store_true",
